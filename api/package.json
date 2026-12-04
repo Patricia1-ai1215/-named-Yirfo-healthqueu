@@ -1,0 +1,42 @@
+{
+  "name": "yirfo-healthqueue-backend",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "start": "tsx --env-file-if-exists=.env src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
+    "create-admin": "tsx --env-file-if-exists=.env src/scripts/create-admin.ts",
+    "smoke": "node --import=tsx scripts/smoke.e2e.ts",
+    "test": "cross-env NODE_ENV=test MONGODB_URI=mongodb://localhost:27017/yirfo-test-placeholder JWT_ACCESS_SECRET=test-only-secret-0123456789abcdef0123456789 node --import=tsx --test --test-concurrency=1 test/auth.test.ts test/clinics.test.ts test/password-reset.test.ts test/appointments.test.ts test/tickets.test.ts test/doctors.test.ts test/admin.test.ts test/visits.test.ts test/sse.test.ts test/images.test.ts"
+  },
+  "dependencies": {
+    "argon2": "^0.45.2",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jose": "^6.2.18",
+    "mongoose": "^9.13.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/pino-http": "^6.1.0",
+    "@types/supertest": "^7.2.1",
+    "cross-env": "^10.1.0",
+    "mongodb-memory-server": "^11.4.0",
+    "supertest": "^7.3.2",
+    "typescript": "^7.0.2"
+  }
+}

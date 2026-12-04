@@ -1,0 +1,365 @@
+### YirfoHealthQueue API — every endpoint (VS Code "REST Client" or Bruno)
+### 1. Start: docker compose up -d mongo && npm run seed && npm run dev
+### 2. Run "Login as..." requests, then use "Update access token" to set @access.
+
+@host = http://localhost:3000
+@base = {{host}}/api/v1
+
+### ─────────────────────────── AUTH (public) ───────────────────────────
+
+### Health probe
+GET {{host}}/health
+
+### Register — only ever creates a PATIENT (role is never accepted from the body)
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Awa Kaboré",
+  "email": "awa@example.bf",
+  "password": "Passw0rd!23"
+}
+
+### Login as… (run one, then paste its accessToken into "Update access token")
+# @name loginPatient
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "patient@yirfo.bf", "password": "Patient#2026" }
+
+### Login as receptionist (Clinique Yirfo Centre)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "reception.centre@yirfo.bf", "password": "Reception#2026" }
+
+### Login as doctor
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "kabore@yirfo.bf", "password": "Doctor#2026" }
+
+### Login as admin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@yirfo.bf", "password": "Admin#2026" }
+
+### Rotate the refresh token (reuse of an old one revokes the whole family)
+POST {{base}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "PASTE_REFRESH_TOKEN" }
+
+### Forgot password — always 202, never reveals whether the email exists
+POST {{base}}/auth/forgot-password
+Content-Type: application/json
+
+{ "email": "patient@yirfo.bf" }
+
+### Reset password with the one-time token (15 min validity)
+POST {{base}}/auth/reset-password
+Content-Type: application/json
+
+{ "token": "PASTE_RESET_TOKEN", "password": "NewStrong1!pass" }
+
+### ─────────────────────────── AUTH (logged in) ───────────────────────────
+
+@access = PASTE_ACCESS_TOKEN
+
+### Who am I (fresh DB read — deactivation cuts access immediately)
+GET {{base}}/auth/me
+Authorization: Bearer {{access}}
+
+### Change my password (revokes other devices' sessions)
+POST {{base}}/auth/change-password
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "currentPassword": "Patient#2026", "newPassword": "NewPatient1!pass" }
+
+### Logout (revokes the presented session family)
+POST {{base}}/auth/logout
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "refreshToken": "PASTE_REFRESH_TOKEN" }
+
+### ─────────────────────────── CLINICS ───────────────────────────
+
+### Search clinics (text on name, filter on city, pagination cap 50)
+GET {{base}}/clinics?q=yirfo&page=1&limit=20
+Authorization: Bearer {{access}}
+
+### Clinic detail (opening hours, queue pause state)
+GET {{base}}/clinics/CLINIC_ID
+Authorization: Bearer {{access}}
+
+### Doctors of a clinic (with embedded schedules)
+GET {{base}}/clinics/CLINIC_ID/doctors
+Authorization: Bearer {{access}}
+
+### Free slots of a doctor for one date (server-computed, PATIENT role)
+GET {{base}}/clinics/CLINIC_ID/doctors/DOCTOR_ID/slots?date=2026-12-07
+Authorization: Bearer {{access}}
+
+### ─────────────────────────── APPOINTMENTS ───────────────────────────
+
+### Book a free slot — 409 SLOT_TAKEN if taken, 422 past / out of schedule (R6, R7)
+POST {{base}}/appointments
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "doctorId": "DOCTOR_ID", "date": "2026-12-07", "startTime": "10:00" }
+
+### My appointments (only mine — R4), optional ?status=BOOKED
+GET {{base}}/appointments/me?status=BOOKED
+Authorization: Bearer {{access}}
+
+### Cancel my future appointment (the slot becomes free again)
+DELETE {{base}}/appointments/APPOINTMENT_ID
+Authorization: Bearer {{access}}
+
+### Single-use signed check-in QR (5 minutes validity)
+GET {{base}}/appointments/APPOINTMENT_ID/qr
+Authorization: Bearer {{access}}
+
+### Doctor marks an appointment DONE or NO_SHOW (concerned doctor only)
+PATCH {{base}}/appointments/APPOINTMENT_ID/status
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "status": "DONE" }
+
+### ─────────────────────────── QUEUE TICKETS (patient) ───────────────────────────
+
+### Take a day ticket — 422 CLINIC_CLOSED outside opening hours (R8)
+POST {{base}}/clinics/CLINIC_ID/tickets
+Authorization: Bearer {{access}}
+
+### My active ticket + live position + estimated wait (R4: numbers only)
+GET {{base}}/tickets/me
+Authorization: Bearer {{access}}
+
+### Real-time position stream (SSE; heartbeat every 25 s, polling fallback in app)
+GET {{base}}/tickets/me/stream
+Authorization: Bearer {{access}}
+
+### Cancel my ticket (US09)
+DELETE {{base}}/tickets/me
+Authorization: Bearer {{access}}
+
+### My visit history — DONE/NO_SHOW only, strictly no medical data (US10)
+GET {{base}}/patients/me/visits?page=1&limit=20
+Authorization: Bearer {{access}}
+
+### ─────────────────────────── RECEPTION (own clinic only, R5) ───────────────────────────
+
+### The live queue of my clinic (names visible to staff only)
+GET {{base}}/clinics/CLINIC_ID/queue
+Authorization: Bearer {{access}}
+
+### Dashboard numbers: waiting / in progress / done / longest wait (US21)
+GET {{base}}/clinics/CLINIC_ID/queue/stats
+Authorization: Bearer {{access}}
+
+### Staff queue stream (SSE snapshots on every change)
+GET {{base}}/clinics/CLINIC_ID/queue/stream
+Authorization: Bearer {{access}}
+
+### Call the next patient — atomic, FIFO, optional doctorId (R3, R12)
+POST {{base}}/clinics/CLINIC_ID/queue/next
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "doctorId": "DOCTOR_ID" }
+
+### Pause / resume the queue with a reason patients can see (R12)
+PATCH {{base}}/clinics/CLINIC_ID/queue
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "paused": true, "reason": "Lunch break" }
+
+### Desk ticket for a patient without the app (R10)
+POST {{base}}/clinics/CLINIC_ID/tickets/walk-in
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "fullName": "Boureima OUEDRAOGO", "phone": "+22670112233" }
+
+### Check an appointment holder into the queue (US14)
+POST {{base}}/clinics/CLINIC_ID/appointments/APPOINTMENT_ID/check-in
+Authorization: Bearer {{access}}
+
+### Check in by scanning the patient's QR — single use (R14)
+POST {{base}}/clinics/CLINIC_ID/check-in/qr
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "token": "PASTE_QR_TOKEN" }
+
+### The day's appointments (arrivals screen)
+GET {{base}}/clinics/CLINIC_ID/appointments?date=2026-12-07
+Authorization: Bearer {{access}}
+
+### Close the consultation of a CALLED ticket (US13)
+POST {{base}}/tickets/TICKET_ID/done
+Authorization: Bearer {{access}}
+
+### Mark the called patient absent (CANCELLED + motif ABSENT)
+POST {{base}}/tickets/TICKET_ID/absent
+Authorization: Bearer {{access}}
+
+### Re-announce the call (US23)
+POST {{base}}/tickets/TICKET_ID/recall
+Authorization: Bearer {{access}}
+
+### Undo my own call within 60 s — the ticket keeps its number (R11)
+POST {{base}}/tickets/TICKET_ID/revert
+Authorization: Bearer {{access}}
+
+### Audit trail of my clinic (R13)
+GET {{base}}/clinics/CLINIC_ID/audit-logs?action=CALL_NEXT
+Authorization: Bearer {{access}}
+
+### Mint a long-lived token for the waiting-room screen
+POST {{base}}/clinics/CLINIC_ID/display/token
+Authorization: Bearer {{access}}
+
+### ─────────────────────────── WAITING ROOM (display token, no user session) ───────────────────────────
+
+### Called numbers + room only — never a patient name (R15)
+GET {{base}}/clinics/CLINIC_ID/display
+Authorization: Bearer DISPLAY_TOKEN
+
+### ─────────────────────────── DOCTOR SPACE (R9, R22–R25) ───────────────────────────
+
+### Today's list, sorted by time then queue number
+GET {{base}}/doctors/me/today
+Authorization: Bearer {{access}}
+
+### Bulk status — max 50 items, per-item result, idempotent (R22/R23)
+PATCH {{base}}/doctors/me/today/status
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{
+  "items": [
+    { "type": "APPOINTMENT", "id": "APPOINTMENT_ID", "status": "DONE" },
+    { "type": "TICKET", "id": "TICKET_ID", "status": "DONE" }
+  ]
+}
+
+### Undo my batch within 60 s (R24)
+POST {{base}}/doctors/me/status-batches/BATCH_ID/undo
+Authorization: Bearer {{access}}
+
+### My consultation history (max 90 days, paginated)
+GET {{base}}/doctors/me/history?from=2026-11-01&to=2026-12-07&page=1&limit=20
+Authorization: Bearer {{access}}
+
+### Summary: seen, no-shows, average per day (7 / 30 / month)
+GET {{base}}/doctors/me/history/summary?range=30
+Authorization: Bearer {{access}}
+
+### ─────────────────────────── ADMIN (R16–R21, R26–R30) ───────────────────────────
+
+### Overview counts
+GET {{base}}/admin/stats
+Authorization: Bearer {{access}}
+
+### List users (?role=&clinicId=&page=&limit=)
+GET {{base}}/admin/users?role=RECEPTIONIST
+Authorization: Bearer {{access}}
+
+### Create staff — temporary password shown exactly once (R19)
+POST {{base}}/admin/users
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{
+  "name": "Fatou Traoré",
+  "email": "fatou@yirfo.bf",
+  "role": "RECEPTIONIST",
+  "clinicId": "CLINIC_ID"
+}
+
+### Create a doctor (account + profile + schedule in one call)
+POST {{base}}/admin/users
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{
+  "name": "Dr Nouveau",
+  "email": "nouveau@yirfo.bf",
+  "role": "DOCTOR",
+  "clinicId": "CLINIC_ID",
+  "doctor": {
+    "speciality": "Cardiologie",
+    "slotMinutes": 30,
+    "schedule": [{ "weekday": 1, "start": "08:00", "end": "12:00" }]
+  }
+}
+
+### Deactivate (kills sessions immediately, R17) / reactivate / rename — last admin protected (R18)
+PATCH {{base}}/admin/users/USER_ID
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "isActive": false }
+
+### Reset someone's password (new temporary password)
+POST {{base}}/admin/users/USER_ID/reset-password
+Authorization: Bearer {{access}}
+
+### Create / update a clinic
+POST {{base}}/admin/clinics
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{
+  "name": "Clinique Yirfo Sud",
+  "address": "Route de Kombissiri",
+  "city": "Ouagadougou",
+  "openingHours": [{ "weekday": 1, "open": "08:00", "close": "17:00" }]
+}
+
+PATCH {{base}}/admin/clinics/CLINIC_ID
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "city": "Bobo-Dioulasso" }
+
+### Add a doctor profile to a clinic / update a schedule (overlaps rejected)
+POST {{base}}/admin/clinics/CLINIC_ID/doctors
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "fullName": "Dr Ali Sawadogo", "speciality": "Médecine générale", "slotMinutes": 30 }
+
+PUT {{base}}/admin/doctors/DOCTOR_ID/schedule
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "schedule": [{ "weekday": 1, "start": "08:00", "end": "12:00" }], "slotMinutes": 15 }
+
+### Admin-wide audit journal (R21)
+GET {{base}}/admin/audit-logs?action=STAFF_CREATED
+Authorization: Bearer {{access}}
+
+### Clinic images — presigned PUT to S3-compatible storage (needs S3 env, else 503)
+POST {{base}}/admin/clinics/CLINIC_ID/images/upload-url
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "kind": "LOGO", "contentType": "image/png", "sizeBytes": 204800 }
+
+POST {{base}}/admin/clinics/CLINIC_ID/images/confirm
+Authorization: Bearer {{access}}
+Content-Type: application/json
+
+{ "kind": "LOGO", "key": "clinics/CLINIC_ID/logo-UUID" }
+
+DELETE {{base}}/admin/clinics/CLINIC_ID/images/LOGO
+Authorization: Bearer {{access}}
