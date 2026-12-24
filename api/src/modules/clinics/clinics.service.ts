@@ -4,6 +4,7 @@ import { AppError } from '../../shared/errors.js';
 import { escapeRegExp, pageMeta, type PageMeta } from '../../shared/pagination.js';
 import { Clinic, type IClinic } from './clinic.model.js';
 import { Doctor, type IDoctor } from '../doctors/doctor.model.js';
+import { User } from '../auth/user.model.js';
 
 // Patient-facing output. No internal keys, no staff data (cahier section 6:
 // staff lists show patient name only; here patients see clinic facts only).
@@ -75,5 +76,18 @@ export async function listDoctors(clinicId: string) {
   if (!clinic) throw AppError.notFound('Clinic not found');
 
   const doctors = await Doctor.find({ clinicId }).sort({ fullName: 1 }).lean();
-  return { data: doctors.map((d) => toDoctorDTO(d as IDoctor & { _id: Types.ObjectId })) };
+  const linkedUserIds = doctors
+    .map((d) => d.userId)
+    .filter((id): id is Types.ObjectId => Boolean(id));
+  const deactivatedUserIds = new Set(
+    (
+      await User.find({ _id: { $in: linkedUserIds }, isActive: false })
+        .select({ _id: 1 })
+        .lean()
+    ).map((u) => u._id.toString()),
+  );
+  const activeDoctors = doctors.filter(
+    (d) => !d.userId || !deactivatedUserIds.has(d.userId.toString()),
+  );
+  return { data: activeDoctors.map((d) => toDoctorDTO(d as IDoctor & { _id: Types.ObjectId })) };
 }
