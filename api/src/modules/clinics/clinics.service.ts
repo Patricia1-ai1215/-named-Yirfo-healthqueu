@@ -76,18 +76,31 @@ export async function listDoctors(clinicId: string) {
   if (!clinic) throw AppError.notFound('Clinic not found');
 
   const doctors = await Doctor.find({ clinicId }).sort({ fullName: 1 }).lean();
+  const doctorIds = doctors.map((d) => d._id);
   const linkedUserIds = doctors
     .map((d) => d.userId)
     .filter((id): id is Types.ObjectId => Boolean(id));
+  const deactivatedUsers = await User.find({
+    isActive: false,
+    $or: [
+      ...(linkedUserIds.length ? [{ _id: { $in: linkedUserIds } }] : []),
+      { doctorId: { $in: doctorIds } },
+    ],
+  })
+    .select({ _id: 1, doctorId: 1 })
+    .lean();
   const deactivatedUserIds = new Set(
-    (
-      await User.find({ _id: { $in: linkedUserIds }, isActive: false })
-        .select({ _id: 1 })
-        .lean()
-    ).map((u) => u._id.toString()),
+    deactivatedUsers.map((u) => u._id.toString()),
+  );
+  const deactivatedDoctorIds = new Set(
+    deactivatedUsers
+      .map((u) => u.doctorId?.toString())
+      .filter((id): id is string => Boolean(id)),
   );
   const activeDoctors = doctors.filter(
-    (d) => !d.userId || !deactivatedUserIds.has(d.userId.toString()),
+    (d) =>
+      (!d.userId || !deactivatedUserIds.has(d.userId.toString())) &&
+      !deactivatedDoctorIds.has(d._id.toString()),
   );
   return { data: activeDoctors.map((d) => toDoctorDTO(d as IDoctor & { _id: Types.ObjectId })) };
 }
